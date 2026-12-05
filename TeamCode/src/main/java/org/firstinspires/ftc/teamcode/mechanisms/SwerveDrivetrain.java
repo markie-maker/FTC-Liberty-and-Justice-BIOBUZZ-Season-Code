@@ -1,6 +1,5 @@
 package org.firstinspires.ftc.teamcode.mechanisms;
 
-import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.hardware.rev.RevHubOrientationOnRobot;
 import com.qualcomm.robotcore.hardware.Gamepad;
@@ -18,22 +17,29 @@ public class SwerveDrivetrain {
 
     private final DcMotorEx[] driveMotors = new DcMotorEx[4];
     private final Servo[] steeringServos = new Servo[4];
-
+    private final driveModule[] modules = new driveModule[4];
 
     private IMU imu;
 
-
     public void init(HardwareMap hwMap) {
-       driveMotors[0] = hwMap.get(DcMotorEx.class, "frontLeftDrive");
-       driveMotors[1] = hwMap.get(DcMotorEx.class, "frontRightDrive");
-       driveMotors[2] = hwMap.get(DcMotorEx.class, "backLeftDrive");
-       driveMotors[3] = hwMap.get(DcMotorEx.class, "backRightDrive");
+        driveMotors[0] = hwMap.get(DcMotorEx.class, "frontLeftDrive");
+        driveMotors[0].setDirection(DcMotorEx.Direction.REVERSE);
 
+        driveMotors[1] = hwMap.get(DcMotorEx.class, "frontRightDrive");
 
-       steeringServos[0] = hwMap.get(Servo.class, "frontLeftSteer");
-       steeringServos[1] = hwMap.get(Servo.class, "frontRightSteer");
-       steeringServos[2] = hwMap.get(Servo.class, "backLeftSteer");
-       steeringServos[3] = hwMap.get(Servo.class, "backRightSteer");
+        driveMotors[2] = hwMap.get(DcMotorEx.class, "backLeftDrive");
+
+        driveMotors[3] = hwMap.get(DcMotorEx.class, "backRightDrive");
+        driveMotors[3].setDirection(DcMotorEx.Direction.REVERSE);
+
+        steeringServos[0] = hwMap.get(Servo.class, "frontLeftSteer");
+        steeringServos[1] = hwMap.get(Servo.class, "frontRightSteer");
+        steeringServos[2] = hwMap.get(Servo.class, "backLeftSteer");
+        steeringServos[3] = hwMap.get(Servo.class, "backRightSteer");
+
+        for (int i = 0; i < 4; i++) {
+            modules[i] = new driveModule(driveMotors[i], steeringServos[i]);
+        }
 
         IMU.Parameters IMUparameters = new IMU.Parameters(
                 new RevHubOrientationOnRobot(
@@ -45,23 +51,38 @@ public class SwerveDrivetrain {
         imu = hwMap.get(IMU.class, "imu");
         imu.initialize(IMUparameters);
         imu.resetYaw();
-
-
     }
 
     public void drive(Gamepad gamepad, Telemetry telemetry) {
-        // Reset heading when options or back button is pressed
         if (gamepad.options || gamepad.back) {
             imu.resetYaw();
         }
 
         double headingRadians = imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.RADIANS);
-        double joystickX = gamepad.left_stick_x;
-        double joystickY = -gamepad.left_stick_y;
-        double turn = gamepad.right_stick_x;
 
-        telemetry.addData("Heading", headingRadians);
-        telemetry.addLine();
+        double deadzone = 0.1;
+        double rightStickX = gamepad.right_stick_x;
+        double rightStickY = gamepad.right_stick_y;
+        double leftStickX = gamepad.left_stick_x;
+        double leftStickY = -gamepad.left_stick_y;
+
+        boolean isRightStickActive = Math.abs(rightStickX) > deadzone || Math.abs(rightStickY) > deadzone;
+
+        double joystickX = 0.0;
+        double joystickY = 0.0;
+        double turn = 0.0;
+
+        if (isRightStickActive) {
+            turn = -rightStickX;
+        } else if (Math.abs(leftStickX) > deadzone || Math.abs(leftStickY) > deadzone) {
+            joystickX = leftStickX;
+            joystickY = leftStickY;
+        }
+
+        if (telemetry != null) {
+            telemetry.addData("Heading", headingRadians);
+            telemetry.addLine();
+        }
 
         // Field Centric Conversion
         double cosHeading = Math.cos(headingRadians);
@@ -77,10 +98,10 @@ public class SwerveDrivetrain {
         double d = fwd + turn * (TRACK_WIDTH / R);
 
         // Calculate Target Speeds for each module
-        double flSpeed = Math.hypot(b, p(c)); // Front Left
-        double frSpeed = Math.hypot(b, p(d)); // Front Right
-        double blSpeed = Math.hypot(a, p(c)); // Back Left
-        double brSpeed = Math.hypot(a, p(d)); // Back Right
+        double flSpeed = Math.hypot(b, c); // Front Left
+        double frSpeed = Math.hypot(b, d); // Front Right
+        double blSpeed = Math.hypot(a, c); // Back Left
+        double brSpeed = Math.hypot(a, d); // Back Right
 
         // Calculate Target Angles for each module
         double flAngle = Math.toDegrees(Math.atan2(b, c));
@@ -97,35 +118,28 @@ public class SwerveDrivetrain {
             brSpeed /= maxSpeed;
         }
 
-        driveModule frontLeft = new driveModule(driveMotors[0], steeringServos[0]);
-        driveModule frontRight = new driveModule(driveMotors[1], steeringServos[1]);
-        driveModule backLeft = new driveModule(driveMotors[2], steeringServos[2]);
-        driveModule backRight = new driveModule(driveMotors[3], steeringServos[3]);
+        if (telemetry != null) {
+            modules[0].displayTelemetry(telemetry, flAngle, flSpeed, steeringServos[0], "Front Left");
+            telemetry.addLine();
+            modules[1].displayTelemetry(telemetry, frAngle, frSpeed, steeringServos[1], "Front Right");
+            telemetry.addLine();
+            modules[2].displayTelemetry(telemetry, blAngle, blSpeed, steeringServos[2], "Back Left");
+            telemetry.addLine();
+            modules[3].displayTelemetry(telemetry, brAngle, brSpeed, steeringServos[3], "Back Right");
+            telemetry.addLine();
+        }
 
-//        This code runs the function in the driveModule class where the motor and servo position are printed in the terminal
-
-        frontLeft.displayTelemetry(telemetry, flAngle, flSpeed, steeringServos[0], "Front Left");
-        telemetry.addLine();
-        frontRight.displayTelemetry(telemetry, frAngle, frSpeed, steeringServos[1], "Front Right");
-        telemetry.addLine();
-        backLeft.displayTelemetry(telemetry, blAngle, blSpeed, steeringServos[2], "Back Left");
-        telemetry.addLine();
-        backRight.displayTelemetry(telemetry, brAngle, brSpeed, steeringServos[3], "Back Right");
-        telemetry.addLine();
-
-        frontLeft.update(flSpeed, flAngle);
-        frontRight.update(frSpeed, frAngle);
-        backLeft.update(blSpeed, blAngle);
-        backRight.update(brSpeed, brAngle);
+        modules[0].update(flSpeed, flAngle);
+        modules[1].update(frSpeed, frAngle);
+        modules[2].update(blSpeed, blAngle);
+        modules[3].update(brSpeed, brAngle);
     }
 
     public void setServoPosition(double servoPos) {
         for (Servo servo : steeringServos) {
-            servo.setPosition(servoPos);
+            if (servo != null) {
+                servo.setPosition(servoPos);
+            }
         }
     }
-
-
-    // Quick helper method to safely handle internal naming math parameters
-    private double p(double value) { return value; }
 }

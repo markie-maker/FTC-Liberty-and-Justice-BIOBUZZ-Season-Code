@@ -11,7 +11,6 @@ public class driveModule {
     private final Servo servo;
     private final DcMotorEx motor;
 
-
     public driveModule(DcMotorEx motor, Servo servo) {
         this.motor = motor;
         if (this.motor != null) {
@@ -19,59 +18,41 @@ public class driveModule {
             this.motor.setZeroPowerBehavior(DcMotorEx.ZeroPowerBehavior.BRAKE);
         }
         this.servo = servo;
-//      just know it allows the axon servo to go the full 180deg range instead of 135-140deg
         if (this.servo instanceof ServoImplEx) {
             ((ServoImplEx) this.servo).setPwmRange(new PwmControl.PwmRange(500, 2500));
         }
     }
 
     public void update(double motorSpeed, double targetAngle) {
-        // dead zone to avoid noise
         if (Math.abs(motorSpeed) < 0.05) {
-            if (motor != null) {
-                motor.setPower(0);
-            }
-            return;
+            motorSpeed = 0.0;
         }
 
-        while (targetAngle > 180) targetAngle -= 360;
-        while (targetAngle < -180) targetAngle += 360;
+        while (targetAngle > 180.0) targetAngle -= 360.0;
+        while (targetAngle < -180.0) targetAngle += 360.0;
 
-        double turnMax =  90.0; // Right
-        double turnMin = -90.0; // Left
-
-       // keep angle from going too high or low
-        if (targetAngle > turnMax) {
-            targetAngle -= 180;
+        if (targetAngle > 90.0) {
+            targetAngle -= 180.0;
             motorSpeed = -motorSpeed;
-        } else if (targetAngle < turnMin) {
-            targetAngle += 180;
+        } else if (targetAngle < -90.0) {
+            targetAngle += 180.0;
             motorSpeed = -motorSpeed;
         }
 
-        double targetPosition = normalize(targetAngle, turnMin, turnMax, 0.0, 1.0);
+        double targetPosition = (targetAngle + 90.0) / 180.0;
         targetPosition = Math.max(0.0, Math.min(1.0, targetPosition));
-
-        // get firm values instead of numbers like 0.9873424
-        if (Math.abs(targetPosition - 1.0) < 0.03) {
-            targetPosition = 1.0;
-        } else if (Math.abs(targetPosition - 0.0) < 0.03) {
-            targetPosition = 0.0;
-        } else if (Math.abs(targetPosition - 0.5) < 0.03) {
-            targetPosition = 0.5;
-        }
 
         if (servo != null) {
             servo.setPosition(targetPosition);
         }
 
         if (motor != null) {
-            // use 2000 instead of 2500 to restrain from going full power
-            final double motorTicksPerSecond = 2000.0;
-
-            // ticks per second
-            double targetVelocityTicks = motorSpeed * motorTicksPerSecond;
-            motor.setVelocity(targetVelocityTicks);
+            double maxTicks = motor.getMotorType().getAchieveableMaxTicksPerSecond();
+            if (maxTicks <= 0.0) {
+                maxTicks = 1620.0;
+            }
+            double limitedTicks = maxTicks * (640.0 / 1620.0);
+            motor.setVelocity(motorSpeed * limitedTicks);
         }
     }
 
@@ -80,13 +61,5 @@ public class driveModule {
         telemetry.addData(moduleName + " Angle", angle);
         telemetry.addData(moduleName + " Speed", speed);
         telemetry.addData(moduleName + " Servo Pos", servo != null ? servo.getPosition() : "NOT CONNECTED");
-    }
-
-    public static double normalize(double num, double min, double max, double newMin, double newMax) {
-        if (max == min) {
-            return newMin;
-        }
-
-        return ((num - min) / (max - min)) * (newMax - newMin) + newMin;
     }
 }
